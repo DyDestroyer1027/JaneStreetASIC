@@ -1,14 +1,13 @@
 module configurable_fabric (
-    // current configuration
-    input logic [4:0] stage0_mux_config [35:0],
-    input logic [3:0] stage0_clb_config [11:0],
-    
-    input logic [3:0] stage1_mux_config [47:0],
-    input logic [3:0] stage1_clb_config [15:0],
+    input logic clk,
+    input logic rst_n,
 
-    input logic [3:0] stage2_mux_config [63:0],
-    input logic [3:0] stage2_3clb_config [7:0],
-    input logic [3:0] stage2_2clb_config [27:8],
+    // current context
+    input logic context_sel,
+
+    // serial configuration
+    input logic config_in,
+    output logic config_out,
 
     // 24 FSM inputs
     input  logic [3:0]  gpio_level,
@@ -25,50 +24,83 @@ module configurable_fabric (
     output logic [3:0]  resource_cmd
 );
     logic [35:0] stage0_mux_out;
+    logic stage0_serial_config_wire [12:0];
     stage0_muxes stage0_mux_arr (
-        .config_in(stage0_mux_config),
+        .clk(clk),
+        .rst_n(rst_n),
+        .context_sel(context_sel),
+        .config_in(config_in),
+        .config_out(stage0_serial_config_wire[12]),
         .in({gpio_level, events, resource_status, state, flags}),
         .out(stage0_mux_out)
     );
 
     logic [11:0] stage1_mux_in;
     clb_3in stage0_clbs [11:0] (
-        .config_in(stage0_clb_config),
+        .clk(clk),
+        .rst_n(rst_n),
+        .context_sel(context_sel),
+        .config_in(stage0_serial_config_wire[12:1]),
+        .config_out(stage0_serial_config_wire[11:0]),
         .in(stage0_mux_out),
         .out(stage1_mux_in)
     );
 
     logic [47:0] stage1_mux_out;
+    logic stage1_serial_config_wire [16:0];
     stage1_muxes stage1_mux_arr (
-        .config_in(stage1_mux_config),
+        .clk(clk),
+        .rst_n(rst_n),
+        .context_sel(context_sel),
+        .config_in(stage0_serial_config_wire[0]),
+        .config_out(stage1_serial_config_wire[16]),
         .in(stage1_mux_in),
         .out(stage1_mux_out)
     );
 
     logic [15:0] stage2_mux_in;
     clb_3in stage1_clbs [15:0] (
-        .config_in(stage1_clb_config),
+        .clk(clk),
+        .rst_n(rst_n),
+        .context_sel(context_sel),
+        .config_in(stage1_serial_config_wire[16:1]),
+        .config_out(stage1_serial_config_wire[15:0]),
         .in(stage1_mux_out),
         .out(stage2_mux_in)
     );
 
     logic [63:0] stage2_mux_out;
+    logic stage2_serial_config_wire [28:0];
     stage2_muxes stage2_mux_arr (
-        .config_in(stage2_mux_config),
+        .clk(clk),
+        .rst_n(rst_n),
+        .context_sel(context_sel),
+        .config_in(stage1_serial_config_wire[0]),
+        .config_out(stage2_serial_config_wire[28]),
         .in(stage2_mux_in),
         .out(stage2_mux_out)
     );
+    
+    clb_2in stage2_2clbs [27:8] (
+        .clk(clk),
+        .rst_n(rst_n),
+        .context_sel(context_sel),
+        .config_in(stage2_serial_config_wire[28:9]),
+        .config_out(stage2_serial_config_wire[27:8]),
+        .in(stage2_mux_out[63:24]),
+        .out({out_data, out_update, resource_cmd})
+    );
 
     clb_3in stage2_3clbs [7:0] (
-        .config_in(stage2_3clb_config),
+        .clk(clk),
+        .rst_n(rst_n),
+        .context_sel(context_sel),
+        .config_in(stage2_serial_config_wire[8:1]),
+        .config_out(stage2_serial_config_wire[7:0]),
         .in(stage2_mux_out[23:0]),
         .out({next_state, next_flags})
     );
 
-    clb_2in stage2_2clbs [27:8] (
-        .config_in(stage2_2clb_config),
-        .in(stage2_mux_out[63:24]),
-        .out({out_data, out_update, resource_cmd})
-    );
+    assign config_out = stage2_serial_config_wire[0];
 
 endmodule
